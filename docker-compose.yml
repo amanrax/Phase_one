@@ -1,0 +1,70 @@
+services:
+  # 1. MongoDB Database Service
+  mongo:
+    image: mongo:7.0
+    container_name: farmer-mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    restart: unless-stopped
+
+  # 2. Redis Cache & Message Broker Service
+  redis:
+    image: redis:7.2-alpine
+    container_name: farmer-redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+  # 3. FastAPI Backend API Service
+  backend:
+    build:
+      context: ./backend
+    container_name: farmer-backend
+    env_file:
+      - ./backend/.env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/app:/app/app        # Live-reload code sync
+      - ./backend/tests:/app/tests    # Mount tests for exec
+      - ./uploads:/app/uploads      # Shared folder for file uploads
+    depends_on:
+      - mongo
+      - redis
+    # --- SIMPLIFIED COMMAND ---
+    command: >
+      sh -c "
+        echo 'Waiting for Mongo...' && until nc -z mongo 27017; do sleep 1; done &&
+        echo 'Waiting for Redis...' && until nc -z redis 6379; do sleep 1; done &&
+        echo 'Seeding admin user...' &&
+        python /app/scripts/seed_admin.py &&
+        echo 'Starting backend server...' &&
+        uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+      "
+    # --- END COMMAND ---
+
+  # 4. Celery Worker Service (for background tasks)
+  worker:
+    build:
+      context: ./backend  # Uses the SAME Dockerfile
+    container_name: farmer-worker
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend/app:/app/app # Live-reload code sync
+      - ./uploads:/app/uploads   # Shared folder for file uploads
+    depends_on:
+      - mongo
+      - redis
+    command: >
+      sh -c "
+        echo 'Waiting for Mongo...' && until nc -z mongo 27017; do sleep 1; done &&
+        echo 'Waiting for Redis...' && until nc -z redis 6379; do sleep 1; done &&
+        echo 'Starting Celery worker...' &&
+        celery -A app.tasks.celery_app worker --loglevel=info
+      "
+
+volumes:
+  mongo_data:
