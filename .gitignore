@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.env
+venv/
+.venv/
+.env.local
+
+# Node
+node_modules/
+npm-debug.log
+yarn-error.log
+dist/
+
+# OS
+.DS_Store
